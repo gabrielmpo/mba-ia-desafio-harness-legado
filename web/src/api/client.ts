@@ -2,7 +2,7 @@ import { env } from '../config/env'
 
 const API_URL = env.VITE_API_URL
 
-export class ApiError extends Error {
+class ApiError extends Error {
   constructor(
     public status: number,
     public code: string,

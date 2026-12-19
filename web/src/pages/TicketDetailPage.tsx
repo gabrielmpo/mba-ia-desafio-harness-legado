@@ -14,8 +14,12 @@ import {
 } from '../api/tickets'
 import StatusBadge from '../components/StatusBadge'
 import { categoryLabels, formatBytes, formatDate, priorityLabels } from '../utils/format'
-import type { TicketCategory, TicketPriority, TriageStatus } from '../../../api/src/domain/ticket'
+import type { TicketCategory, TicketPriority, TriageStatus } from '../types/ticket'
 import { env } from '../config/env'
+
+function errorMessage(err: unknown) {
+  return err instanceof Error ? err.message : 'Erro inesperado'
+}
 
 function triageText(triageStatus: TriageStatus, category: TicketCategory | null, priority: TicketPriority | null) {
   if (triageStatus === 'pending') return 'Em triagem'
@@ -35,7 +39,7 @@ export default function TicketDetailPage() {
   const load = useCallback(() => {
     getTicket(id!)
       .then(setTicket)
-      .catch((err) => setError(err.message))
+      .catch((err: unknown) => setError(errorMessage(err)))
   }, [id])
 
   useEffect(() => {
@@ -53,8 +57,8 @@ export default function TicketDetailPage() {
     try {
       await action()
       load()
-    } catch (err: any) {
-      setActionError(err.message)
+    } catch (err: unknown) {
+      setActionError(errorMessage(err))
     }
   }
 
@@ -71,8 +75,8 @@ export default function TicketDetailPage() {
     try {
       const data = await suggestReply(id!)
       setBody(data.suggestion)
-    } catch (err: any) {
-      setActionError(err.message)
+    } catch (err: unknown) {
+      setActionError(errorMessage(err))
     }
   }
 
