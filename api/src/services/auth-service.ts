@@ -1,9 +1,22 @@
 import bcrypt from 'bcryptjs'
 import { z } from 'zod'
+import { DomainError } from '../domain/errors'
+import { Role } from '../domain/ticket'
 import { UserRepository } from '../repositories/user-repository'
 
-export class EmailTakenError extends Error {}
-export class InvalidCredentialsError extends Error {}
+class EmailTakenError extends DomainError {
+  constructor(message: string) {
+    super('email_taken', message)
+    this.name = 'EmailTakenError'
+  }
+}
+
+class InvalidCredentialsError extends DomainError {
+  constructor(message: string) {
+    super('invalid_credentials', message)
+    this.name = 'InvalidCredentialsError'
+  }
+}
 
 export const registerSchema = z.object({
   name: z.string().trim().min(1, 'Nome é obrigatório'),
@@ -16,7 +29,14 @@ export const loginSchema = z.object({
   password: z.string(),
 })
 
-export function serializeUser(user: any) {
+type PublicUser = {
+  id: string
+  name: string
+  email: string
+  role: Role
+}
+
+function serializeUser(user: { id: string; name: string; email: string; role: Role }): PublicUser {
   return { id: user.id, name: user.name, email: user.email, role: user.role }
 }
 
@@ -36,6 +56,12 @@ export class AuthService {
     if (!user) throw new InvalidCredentialsError('E-mail ou senha inválidos')
     const ok = await bcrypt.compare(input.password, user.passwordHash)
     if (!ok) throw new InvalidCredentialsError('E-mail ou senha inválidos')
+    return serializeUser(user)
+  }
+
+  async getProfile(userId: string) {
+    const user = await this.users.findById(userId)
+    if (!user) throw new DomainError('unauthorized', 'Usuário não encontrado')
     return serializeUser(user)
   }
 }

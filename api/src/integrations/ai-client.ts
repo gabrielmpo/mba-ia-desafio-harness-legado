@@ -2,7 +2,7 @@ import OpenAI from 'openai'
 import { TICKET_CATEGORIES, TICKET_PRIORITIES, TicketCategory, TicketPriority } from '../domain/ticket'
 import { env } from '../config/env'
 
-export type Classification = {
+type Classification = {
   category: TicketCategory
   priority: TicketPriority
 }
@@ -25,7 +25,7 @@ function containsAny(text: string, words: string[]) {
   return words.some((w) => text.includes(w))
 }
 
-export function classifyFake(ticket: TicketInput): Classification {
+function classifyFake(ticket: TicketInput): Classification {
   if (ticket.title.toLowerCase().includes('[falha-ia]')) {
     throw new Error('classificacao falhou')
   }
@@ -44,7 +44,7 @@ export function classifyFake(ticket: TicketInput): Classification {
   return { category, priority }
 }
 
-export function suggestReplyFake(input: { customerName: string; title: string }) {
+function suggestReplyFake(input: { customerName: string; title: string }) {
   return `Olá, ${input.customerName}! Recebemos o seu chamado "${input.title}" e a nossa equipe já está analisando.`
 }
 
@@ -85,7 +85,10 @@ export async function suggestReply(input: { customerName: string; title: string;
     const completion = await openaiClient().chat.completions.create({
       model: MODEL,
       messages: [
-        { role: 'system', content: 'Você é um atendente de suporte educado. Escreva uma resposta curta em português.' },
+        {
+          role: 'system',
+          content: 'Você é um atendente de suporte. Escreva uma resposta curta e educada, em português, para o chamado.',
+        },
         { role: 'user', content: `Cliente: ${input.customerName}\nTítulo: ${input.title}\n\n${input.description}` },
       ],
     })

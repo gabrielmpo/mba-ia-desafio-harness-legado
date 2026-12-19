@@ -1,47 +1,8 @@
 import { apiFetch, getToken } from './client'
 import { env } from '../config/env'
-import type { TicketCategory, TicketPriority, TicketStatus, TriageStatus } from '../../../api/src/domain/ticket'
+import type { Attachment, Reply, Ticket, TicketDetail, TicketPage } from '../types/ticket'
 
-export type Ticket = {
-  id: string
-  title: string
-  description: string
-  status: TicketStatus
-  category: TicketCategory | null
-  priority: TicketPriority | null
-  triageStatus: TriageStatus
-  customerId: string
-  assigneeId: string | null
-  createdAt: string
-  updatedAt: string
-}
-
-export type Reply = {
-  id: string
-  ticketId: string
-  authorId: string
-  body: string
-  createdAt: string
-  author: { id: string; name: string; role: string }
-}
-
-export type Attachment = {
-  id: string
-  ticketId: string
-  originalName: string
-  mimeType: string
-  sizeBytes: number
-  createdAt: string
-}
-
-export type TicketDetail = Ticket & { replies: Reply[]; attachments: Attachment[] }
-
-export type TicketPage = {
-  items: Ticket[]
-  page: number
-  pageSize: number
-  total: number
-}
+export type { Attachment, TicketDetail, TicketPage }
 
 export function listTickets(status: string, page: number) {
   const params = new URLSearchParams()
@@ -82,7 +43,13 @@ export async function uploadAttachment(id: string, file: File) {
     headers: { Authorization: `Bearer ${getToken()}` },
     body: form,
   })
-  const data = await res.json()
-  if (!res.ok) throw new Error(data.message || 'Falha no upload')
+  const data: unknown = await res.json()
+  if (!res.ok) {
+    const message =
+      typeof data === 'object' && data !== null && 'message' in data && typeof data.message === 'string'
+        ? data.message
+        : 'Falha no upload'
+    throw new Error(message)
+  }
   return data as Attachment
 }

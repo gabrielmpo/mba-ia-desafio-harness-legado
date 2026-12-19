@@ -1,11 +1,13 @@
 import { z } from 'zod'
-import { HttpError } from '../http/errors'
+import { DomainError } from '../domain/errors'
 import { CurrentUser, Ticket, TICKET_STATUSES, TicketStatus } from '../domain/ticket'
-import { TicketRepository } from '../repositories/ticket-repository'
+import { suggestReply } from '../integrations/ai-client'
 import { ReplyRepository } from '../repositories/reply-repository'
+import { TicketRepository } from '../repositories/ticket-repository'
+import { UserRepository } from '../repositories/user-repository'
 import { notifyAssignee } from './notification-service'
 
-export const PAGE_SIZE = 20
+const PAGE_SIZE = 20
 
 const createTicketSchema = z.object({
   title: z.string().trim().min(3, 'Título deve ter entre 3 e 120 caracteres').max(120, 'Título deve ter entre 3 e 120 caracteres'),
@@ -20,43 +22,34 @@ const replySchema = z.object({
   body: z.string().trim().min(1, 'A resposta não pode ser vazia').max(5000, 'A resposta pode ter no máximo 5000 caracteres'),
 })
 
-export function formatTicketRef(ticket: { id: string; title: string }) {
-  return `#${ticket.id.slice(0, 8)} (${ticket.title})`
-}
-
-const SLA_HOURS = { urgent: 4, high: 8, medium: 24, low: 72 }
-
-export function calculateSlaDeadline(ticket: Pick<Ticket, 'createdAt' | 'priority'>) {
-  const hours = SLA_HOURS[ticket.priority || 'medium']
-  return new Date(ticket.createdAt.getTime() + hours * 60 * 60 * 1000)
-}
-
 export class TicketService {
   constructor(
     private tickets: TicketRepository,
     private replies: ReplyRepository,
+    private users: UserRepository,
   ) {}
 
   async create(user: CurrentUser, input: unknown) {
     if (user.role !== 'customer') {
-      throw new HttpError(403, 'forbidden', 'Só clientes podem abrir chamados')
+      throw new DomainError('forbidden', 'Só clientes podem abrir chamados')
     }
     const parsed = createTicketSchema.safeParse(input)
     if (!parsed.success) {
-      throw new HttpError(422, 'validation_error', parsed.error.issues[0].message)
+      throw new DomainError('validation_error', parsed.error.issues[0].message)
     }
     return this.tickets.create({ ...parsed.data, customerId: user.id })
   }
 
-  async list(user: CurrentUser, query: { status?: string; page?: string }) {
+  async list(user: CurrentUser, query: { status?: unknown; page?: unknown }) {
     let status: TicketStatus | undefined
-    if (query.status) {
+    if (typeof query.status === 'string' && query.status) {
       if (!TICKET_STATUSES.includes(query.status as TicketStatus)) {
-        throw new HttpError(422, 'validation_error', 'Status inválido')
+        throw new DomainError('validation_error', 'Status inválido')
       }
       status = query.status as TicketStatus
     }
-    const page = Math.max(1, parseInt(query.page || '1', 10) || 1)
+    const pageRaw = typeof query.page === 'string' ? query.page : '1'
+    const page = Math.max(1, parseInt(pageRaw || '1', 10) || 1)
     const filter = user.role === 'customer' ? { customerId: user.id, status } : { status }
     const { items, total } = await this.tickets.list(filter, page, PAGE_SIZE)
     return { items, page, pageSize: PAGE_SIZE, total }
@@ -65,7 +58,7 @@ export class TicketService {
   async getById(user: CurrentUser, id: string): Promise<Ticket> {
     const ticket = await this.tickets.findById(id)
     if (!ticket || (user.role === 'customer' && ticket.customerId !== user.id)) {
-      throw new HttpError(404, 'not_found', 'Chamado não encontrado')
+      throw new DomainError('not_found', 'Chamado não encontrado')
     }
     return ticket
   }
@@ -77,11 +70,11 @@ export class TicketService {
 
   async assign(user: CurrentUser, id: string) {
     if (user.role === 'customer') {
-      throw new HttpError(403, 'forbidden', 'Só atendentes e admins assumem chamados')
+      throw new DomainError('forbidden', 'Só atendentes e admins assumem chamados')
     }
     const ticket = await this.getById(user, id)
     if (ticket.status === 'resolved') {
-      throw new HttpError(409, 'invalid_transition', 'Chamado resolvido não pode ser assumido')
+      throw new DomainError('invalid_transition', 'Chamado resolvido não pode ser assumido')
     }
     const updated = await this.tickets.update(id, { status: 'in_progress', assigneeId: user.id })
     notifyAssignee(updated, user.id)
@@ -90,14 +83,14 @@ export class TicketService {
 
   async resolve(user: CurrentUser, id: string) {
     if (user.role === 'customer') {
-      throw new HttpError(403, 'forbidden', 'Só atendentes e admins resolvem chamados')
+      throw new DomainError('forbidden', 'Só atendentes e admins resolvem chamados')
     }
     const ticket = await this.getById(user, id)
     if (user.role !== 'admin' && ticket.assigneeId !== user.id) {
-      throw new HttpError(403, 'forbidden', 'Só quem assumiu o chamado pode resolver')
+      throw new DomainError('forbidden', 'Só quem assumiu o chamado pode resolver')
     }
     if (ticket.status !== 'in_progress') {
-      throw new HttpError(409, 'invalid_transition', 'Só chamado em andamento pode ser resolvido')
+      throw new DomainError('invalid_transition', 'Só chamado em andamento pode ser resolvido')
     }
     return this.tickets.update(id, { status: 'resolved' })
   }
@@ -106,12 +99,27 @@ export class TicketService {
     const ticket = await this.getById(user, id)
     const parsed = replySchema.safeParse(input)
     if (!parsed.success) {
-      throw new HttpError(422, 'validation_error', parsed.error.issues[0].message)
+      throw new DomainError('validation_error', parsed.error.issues[0].message)
     }
     const reply = await this.replies.create({ ticketId: id, authorId: user.id, body: parsed.data.body })
     if (user.role === 'customer' && ticket.status === 'resolved') {
       await this.tickets.update(id, { status: 'open' })
     }
     return reply
+  }
+
+  async suggestReply(user: CurrentUser, id: string) {
+    if (user.role === 'customer') {
+      throw new DomainError('forbidden', 'Só atendentes e admins podem pedir sugestão')
+    }
+    const ticket = await this.getById(user, id)
+    const customer = await this.users.findById(ticket.customerId)
+    const customerName = customer ? customer.name : 'cliente'
+    const suggestion = await suggestReply({
+      customerName,
+      title: ticket.title,
+      description: ticket.description,
+    })
+    return { suggestion }
   }
 }
