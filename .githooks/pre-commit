@@ -1,3 +1,28 @@
 #!/usr/bin/env bash
-# Placeholder da Etapa 1. Os gates de tipo e lint entram na Etapa 2.
-exit 0
+# Bloqueia o commit se tipos (G1) ou lint (G2) falharem.
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+if [ ! -d "$ROOT/node_modules" ]; then
+  (cd "$ROOT" && npm ci)
+fi
+if [ ! -d "$ROOT/api/node_modules" ]; then
+  (cd "$ROOT/api" && npm ci)
+fi
+if [ ! -d "$ROOT/web/node_modules" ]; then
+  (cd "$ROOT/web" && npm ci)
+fi
+if [ ! -d "$ROOT/api/node_modules/@prisma/client" ]; then
+  (cd "$ROOT/api" && npx prisma generate)
+fi
+
+echo "pre-commit: G1 tipos (api)"
+(cd "$ROOT/api" && npx tsc --noEmit --pretty false)
+
+echo "pre-commit: G1 tipos (web)"
+(cd "$ROOT/web" && npx tsc --noEmit --pretty false)
+
+echo "pre-commit: G2 lint"
+npx eslint --config eslint.config.mjs --max-warnings 0 api/src web/src

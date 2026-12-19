@@ -1,0 +1,35 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "ignoreWorkspaces": [
+    "."
+  ],
+  "workspaces": {
+    "api": {
+      "entry": [
+        "src/main.ts",
+        "src/jobs/triage-worker.ts",
+        "prisma/seed.ts",
+        "test/**/*.ts"
+      ],
+      "project": [
+        "src/**/*.ts",
+        "prisma/**/*.ts",
+        "test/**/*.ts"
+      ],
+      "ignore": [
+        "src/**/*.test.ts"
+      ],
+      "vitest": false
+    },
+    "web": {
+      "entry": [
+        "src/main.tsx",
+        "vite.config.ts"
+      ],
+      "project": [
+        "src/**/*.{ts,tsx}",
+        "vite.config.ts"
+      ]
+    }
+  }
+}
