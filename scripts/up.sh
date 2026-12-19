@@ -237,6 +237,9 @@ load_runtime_env
 
 git config core.hooksPath .githooks
 
+if [ ! -d "$ROOT/node_modules" ]; then
+  (cd "$ROOT" && npm ci)
+fi
 if [ ! -d "$ROOT/api/node_modules" ]; then
   (cd "$ROOT/api" && npm ci)
 fi
